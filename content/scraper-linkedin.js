@@ -102,11 +102,45 @@
     return { name, url, title };
   }
 
+  // The 2026 /jobs/view/ layout ships hashed class names, no <h1> and no
+  // JSON-LD, so every selector above misses. Read it from what is still
+  // stable: the tab title ("<title> | <company> | LinkedIn"), the company
+  // link, the "Location · posted · applicants" line, the "About the job"
+  // heading and the data-testid on its text box.
+  function fromNewLayout() {
+    const main = document.querySelector("main") || document;
+    const parts = document.title.replace(/^\(\d+\)\s*/, "").split(" | ");
+    const onJob = parts.length >= 3 && /linkedin/i.test(parts[parts.length - 1]);
+    const companyLink = main.querySelector("a[href*='/company/']");
+    const metaEl = Array.from(main.querySelectorAll("p"))
+      .find((e) => / · /.test(e.textContent) && /\b(ago|applicants?|clicked apply)\b/i.test(e.textContent) && e.textContent.length < 250);
+    const heading = Array.from(main.querySelectorAll("h2"))
+      .find((h) => /^about the job$/i.test(clean(h.textContent)));
+    let section = heading;
+    while (section && !section.querySelector("[data-testid='expandable-text-box']")) section = section.parentElement;
+    const apply = Array.from(main.querySelectorAll("a[href]")).find((a) => /^apply$/i.test(clean(a.textContent)));
+    let applyUrl = apply ? apply.href : "";
+    try { applyUrl = new URL(applyUrl).searchParams.get("url") || applyUrl; } catch (_) {} // unwrap /safety/go/?url=
+    const pills = Array.from(main.querySelectorAll("a, span, button"))
+      .map((e) => clean(e.textContent))
+      .filter((t) => t.length < 40 && /^(remote|hybrid|on-?site|full-?time|part-?time|contract|temporary|internship|freelance)$/i.test(t));
+    return {
+      title: onJob ? parts.slice(0, -2).join(" | ") : "",
+      company: onJob ? parts[parts.length - 2] : clean(companyLink && companyLink.textContent),
+      companyUrl: companyLink ? companyLink.href.split("?")[0] : "",
+      meta: clean(metaEl && metaEl.textContent),
+      descEl: section ? section.querySelector("[data-testid='expandable-text-box']") : null,
+      applyUrl,
+      pills,
+    };
+  }
+
   function scrape() {
     const pageUrl = window.location.href;
     const jobId = getJobId();
     const ld = fromJsonLd();
-    const pills = insights();
+    const nl = fromNewLayout();
+    const pills = insights().concat(nl.pills);
 
     const title =
       pick([
@@ -115,7 +149,7 @@
         ".jobs-unified-top-card__job-title",
         ".top-card-layout__title",
         "h1",
-      ]) || clean(ld && ld.title);
+      ]) || clean(ld && ld.title) || nl.title;
 
     const companyEl = document.querySelector(
       ".job-details-jobs-unified-top-card__company-name a, .jobs-unified-top-card__company-name a, .topcard__org-name-link"
@@ -127,15 +161,15 @@
         ".jobs-unified-top-card__company-name a",
         ".topcard__org-name-link",
         ".top-card-layout__second-subline a",
-      ]) || clean(ld && ld.hiringOrganization && ld.hiringOrganization.name);
-    const companyUrl = companyEl ? companyEl.href.split("?")[0] : (ld && ld.hiringOrganization && ld.hiringOrganization.sameAs) || "";
+      ]) || clean(ld && ld.hiringOrganization && ld.hiringOrganization.name) || nl.company;
+    const companyUrl = companyEl ? companyEl.href.split("?")[0] : (ld && ld.hiringOrganization && ld.hiringOrganization.sameAs) || nl.companyUrl;
 
     const metaBlob = pick([
       ".job-details-jobs-unified-top-card__primary-description-container",
       ".job-details-jobs-unified-top-card__tertiary-description-container",
       ".jobs-unified-top-card__primary-description",
       ".topcard__flavor-row",
-    ]);
+    ]) || nl.meta;
     const jobLocation =
       clean(ld && ld.jobLocation && ld.jobLocation.address && ld.jobLocation.address.addressLocality) ||
       clean(metaBlob.split("·")[0]);
@@ -145,7 +179,8 @@
     const employmentType =
       pills.find((p) => /\b(full-?time|part-?time|contract|temporary|internship|freelance)\b/i.test(p)) ||
       clean(ld && ld.employmentType) || "";
-    const applicants = pills.find((p) => /applicant/i.test(p)) || "";
+    const applicants = pills.find((p) => /applicant/i.test(p)) ||
+      clean((nl.meta.split("·").find((x) => /applicant|clicked apply/i.test(x))) || "");
 
     let salary =
       pick([
@@ -165,7 +200,7 @@
       ".jobs-unified-top-card__posted-date",
       ".job-details-jobs-unified-top-card__primary-description-container .tvm__text",
       "time",
-    ]);
+    ]) || clean(nl.meta.split("·")[1]);
     const postedAt = toDate(ld && ld.datePosted) || pickAttr(["time"], "datetime");
     const deadline = toDate(ld && ld.validThrough); // LinkedIn rarely shows a UI deadline
 
@@ -178,7 +213,7 @@
     const descEl = document.querySelector(
       "#job-details, .jobs-description__content, .jobs-description-content__text, .show-more-less-html__markup"
     );
-    const descriptionHtml = descEl ? descEl.innerHTML : clean(ld && ld.description);
+    const descriptionHtml = descEl ? descEl.innerHTML : nl.descEl ? nl.descEl.innerHTML : clean(ld && ld.description);
 
     const c = contact();
 
@@ -196,7 +231,7 @@
       applicants,
       salary: /\$|€|£|₹|\d[.,]\d|k\b/i.test(salary) ? salary : "",
       url: jobId ? `https://www.linkedin.com/jobs/view/${jobId}/` : pageUrl,
-      applyUrl: applyUrl || "",
+      applyUrl: applyUrl || nl.applyUrl,
       postedText,
       postedAt,
       posted: postedAt, // editable Posted date field in the tracker
