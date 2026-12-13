@@ -22,11 +22,11 @@
     const company = clean(companyEl && companyEl.textContent) || clean(ld && ld.hiringOrganization && ld.hiringOrganization.name);
     const companyUrl = companyEl && companyEl.href ? companyEl.href.split("?")[0] : (ld && ld.hiringOrganization && ld.hiringOrganization.sameAs) || "";
 
-    const jobLocation = clean(ld && ld.jobLocation && ld.jobLocation.address && ld.jobLocation.address.addressLocality) ||
+    const jobLocation = (L.ldLocation && L.ldLocation(ld)) ||
       (L.pick && L.pick(["[class*='location']"])) || "";
-    const workplaceType = /remote/i.test((ld && ld.jobLocationType) || jobLocation) ? "Remote" : "";
+    const workplaceType = /remote|telecommute/i.test(clean(ld && ld.jobLocationType) + " " + jobLocation) ? "Remote" : "";
     const salary = (L.salaryFromLd && L.salaryFromLd(ld)) || (L.pick && L.pick(["[class*='salary'], [class*='compensation']"])) || "";
-    const employmentType = clean(ld && ld.employmentType) || "";
+    const employmentType = clean(ld && ld.employmentType).replace(/_/g, "-").toLowerCase().replace(/^\w/, (m) => m.toUpperCase());
 
     const descEl = document.querySelector("[class*='job-description'], [class*='JobDescription']");
     const descriptionHtml = descEl ? descEl.innerHTML : clean(ld && ld.description);

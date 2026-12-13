@@ -7,7 +7,7 @@
 // in priority order and never throw.
 
 (function () {
-  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  const clean = (window.__jobGrabLib && window.__jobGrabLib.clean) || ((s) => (s == null ? "" : String(s)).replace(/\s+/g, " ").trim());
 
   function getJobId() {
     let u;

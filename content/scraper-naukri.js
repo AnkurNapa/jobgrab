@@ -33,18 +33,28 @@
     const titleEl = document.querySelector("h1");
     const title = clean(titleEl && titleEl.textContent) || clean(ld && ld.title);
 
-    const companyEl = document.querySelector("h1 + div a, a[href*='naukri.com'][title]");
-    const company =
-      (L.pick && L.pick(["a.comp-name", "[class*='comp-name']", "[class*='companyName']"])) ||
-      clean(companyEl && companyEl.textContent) ||
-      clean(ld && ld.hiringOrganization && ld.hiringOrganization.name);
+    // #job_header holds the title, a company link, rating spans, chips and
+    // "Posted:", "Openings:" and "Applicants:" labels each followed by a span.
+    const header = document.getElementById("job_header") || (titleEl && titleEl.parentElement);
+    const ldCompany = clean(ld && ld.hiringOrganization && ld.hiringOrganization.name);
+    const headerLinks = header ? Array.from(header.querySelectorAll("a[href]")) : [];
+    const companyEl = headerLinks.find((a) => ldCompany && clean(a.textContent) === ldCompany) ||
+      headerLinks.find((a) => clean(a.textContent) && !/jobs-in-|\/jobs\b/.test(a.href)) ||
+      document.querySelector("h1 + div a");
+    const company = ldCompany || clean(companyEl && companyEl.textContent) ||
+      (L.pick && L.pick(["a.comp-name", "[class*='comp-name']", "[class*='companyName']"]));
+    const labelled = (name) => {
+      const lab = header && Array.from(header.querySelectorAll("label")).find((l) => new RegExp("^" + name, "i").test(clean(l.textContent)));
+      return clean(lab && lab.nextElementSibling && lab.nextElementSibling.textContent);
+    };
     const companyUrl = companyEl && companyEl.href ? companyEl.href.split("?")[0] : (ld && ld.hiringOrganization && ld.hiringOrganization.sameAs) || "";
 
-    const chips = nearbyChips(titleEl);
+    const chips = header ? Array.from(header.querySelectorAll("span, a")).map((n) => clean(n.textContent)).filter((t) => t && t.length < 60) : nearbyChips(titleEl);
     const jobLocation =
+      (header && clean(Array.from(header.querySelectorAll("a[href*='jobs-in-']")).map((a) => clean(a.textContent)).join(", "))) ||
       chips.find((t) => /,\s*[A-Za-z .]+$/.test(t) && t.length < 40 && !/\d/.test(t)) ||
-      clean(ld && ld.jobLocation && ld.jobLocation.address && ld.jobLocation.address.addressLocality);
-    const salary = chips.find((t) => /\b(lpa|lakh|₹|per annum)\b/i.test(t)) || (L.salaryFromLd && L.salaryFromLd(ld)) || "";
+      (L.ldLocation && L.ldLocation(ld));
+    const salary = chips.find((t) => /\b(lpa|lakhs?|lacs?|crores?|p\.?a\.?)(\b|$)|₹|per annum/i.test(t) && /\d/.test(t)) || (L.salaryFromLd && L.salaryFromLd(ld)) || "";
     const experience = chips.find((t) => /\byears?\b/i.test(t) && /\d/.test(t)) || "";
 
     const descEl = document.querySelector("[class*='job-desc'], [class*='JobDescription'], .styles_JDC__dang-inner-html__h0K4t");
@@ -59,13 +69,13 @@
       externalId: id,
       title, company, companyUrl,
       location: jobLocation || "",
-      workplaceType: /remote/i.test(jobLocation || "") ? "Remote" : "",
-      employmentType: "",
-      applicants: experience ? `Experience: ${experience}` : "",
+      workplaceType: chips.find((t) => /^(remote|hybrid|work from office|on-?site)$/i.test(t)) || (/remote/i.test(jobLocation || "") ? "Remote" : ""),
+      employmentType: clean(ld && ld.employmentType).replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase()),
+      applicants: [labelled("applicants") && `${labelled("applicants")} applicants`, experience && `Experience: ${experience}`].filter(Boolean).join(" · "),
       salary,
       url: location.href.split("?")[0],
       applyUrl: "",
-      postedText: "",
+      postedText: labelled("posted"),
       postedAt, posted: postedAt,
       deadline: "",
       contactName: "", contactLinkedIn: "", contactTitle: "",

@@ -16,26 +16,44 @@
     const ld = L.fromJsonLd ? L.fromJsonLd() : null;
     const id = jobKey();
 
-    const title = (L.pick && L.pick(["h1.jobsearch-JobInfoHeader-title", "h1[data-testid='jobsearch-JobInfoHeader-title']", "h1"])) || clean(ld && ld.title);
+    // 2026 layout: the job header holds an h5 with data-testid="vj-job-title",
+    // a /cmp/ company link and plain lines for rating, location and job type.
+    // On a search page the bare h1 is the search headline, so it is not used.
+    const titleEl = document.querySelector("[data-testid='vj-job-title'], h1.jobsearch-JobInfoHeader-title, h1[data-testid='jobsearch-JobInfoHeader-title']");
+    let header = titleEl;
+    while (header && !header.querySelector("a[href*='/cmp/']")) header = header.parentElement;
+    const lines = header
+      ? Array.from(header.querySelectorAll("div, span")).filter((e) => !e.children.length).map((e) => clean(e.textContent)).filter(Boolean)
+      : [];
+    const typeRe = /^(full-?time|part-?time|contract|temporary|internship|freelance|permanent|fresher)/i;
 
-    const companyEl = document.querySelector(
+    const title = clean(titleEl && titleEl.textContent) || clean(ld && ld.title);
+
+    const companyEl = (header && header.querySelector("a[href*='/cmp/']")) || document.querySelector(
       "[data-testid='inlineHeader-companyName'] a, [data-testid='inlineHeader-companyName'], .jobsearch-CompanyInfoContainer a"
     );
     const company = clean(companyEl && companyEl.textContent) || clean(ld && ld.hiringOrganization && ld.hiringOrganization.name);
     const companyUrl = companyEl && companyEl.href ? companyEl.href.split("?")[0] : (ld && ld.hiringOrganization && ld.hiringOrganization.sameAs) || "";
 
     const jobLocation =
+      lines.find((t) => t !== title && t !== company && /[a-z]/i.test(t) && !typeRe.test(t) && !/apply|review|rating|^new$/i.test(t) && t.length < 80) ||
       (L.pick && L.pick(["[data-testid='inlineHeader-companyLocation']", "[data-testid='job-location']"])) ||
-      clean(ld && ld.jobLocation && ld.jobLocation.address && ld.jobLocation.address.addressLocality);
+      (L.ldLocation && L.ldLocation(ld)) || "";
 
     const salary =
-      (L.pick && L.pick(["#salaryInfoAndJobType .css-1oc7tea", "[data-testid='attribute_snippet_compensation']", "[class*='salary']"])) ||
+      // The open job's pay sits in its "Job details" summary; a loose
+      // [class*='salary'] match picks up other jobs and salary links.
+      Array.from(document.querySelectorAll("[data-testid='structured-job-summary'] *"))
+        .filter((e) => !e.children.length).map((e) => clean(e.textContent))
+        .find((t) => /[$€£₹]|\d.*\b(a|an|per) (year|month|hour|week|day)\b/i.test(t) && !/not provided/i.test(t)) ||
+      (L.pick && L.pick(["#salaryInfoAndJobType .css-1oc7tea", "[data-testid='attribute_snippet_compensation']"])) ||
       (L.salaryFromLd && L.salaryFromLd(ld)) || "";
 
     const employmentType =
+      lines.find((t) => typeRe.test(t)) ||
       (L.pick && L.pick(["[data-testid='attribute_snippet_testid']"])) || clean(ld && ld.employmentType) || "";
 
-    const descEl = document.querySelector("#jobDescriptionText, .jobsearch-jobDescriptionText");
+    const descEl = document.querySelector("#jobDescriptionText, .jobsearch-jobDescriptionText, [data-testid='viewjob-job-content']");
     const descriptionHtml = descEl ? descEl.innerHTML : clean(ld && ld.description);
 
     const postedAt = (L.toDate && L.toDate(ld && ld.datePosted)) || "";

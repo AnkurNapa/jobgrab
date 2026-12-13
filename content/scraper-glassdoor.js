@@ -18,6 +18,10 @@
     let u; try { u = new URL(location.href); } catch (_) { return null; }
     const jl = u.searchParams.get("jl");
     if (jl) return jl;
+    // The open job's title carries its id: <h1 id="jd-job-title-1010341633569">.
+    const jd = document.querySelector("h1[id^='jd-job-title-']");
+    const jm0 = jd && jd.id.match(/(\d{5,})$/);
+    if (jm0) return jm0[1];
     const m = location.pathname.match(/-JV_(?:[A-Za-z0-9]+_)?KO0?,\d+_KE\d+,\d+_(\d+)\.htm/) || location.pathname.match(/jobListingId=(\d+)/);
     if (m) return m[1];
     for (const s of document.querySelectorAll("script:not([src])")) {
@@ -42,17 +46,26 @@
     const ld = L.fromJsonLd ? L.fromJsonLd() : null;
     const id = jobKey();
 
-    const title = (L.pick && L.pick(["h1[id*='jd-job-title']", "h1"])) || clean(ld && ld.title);
-    const companyEl = document.querySelector("[class*='EmployerProfile'] a, a[href*='Overview/']");
-    const company = clean(companyEl && companyEl.textContent) || clean(ld && ld.hiringOrganization && ld.hiringOrganization.name);
+    // Read inside the open job's pane: on a search page the bare h1 is the
+    // result count and the list cards carry their own company and salary.
+    const titleEl = document.querySelector("h1[id^='jd-job-title']");
+    let pane = titleEl;
+    while (pane && !pane.querySelector("[class*='JobDetails_jobDescription']")) pane = pane.parentElement;
+    pane = pane || document;
+    const title = clean(titleEl && titleEl.textContent) || clean(ld && ld.title) ||
+      (L.pick && !/\/Job\//.test(location.pathname) && L.pick(["h1"])) || "";
+    const companyEl = pane.querySelector("a[href*='/Overview/']") || pane.querySelector("[class*='EmployerProfile'] a");
+    const company = clean(ld && ld.hiringOrganization && ld.hiringOrganization.name) ||
+      (L.pick && L.pick(["h4", "[class*='EmployerProfile_employerName']"], pane)) ||
+      clean(companyEl && companyEl.textContent).replace(/\d(\.\d)?$/, "");
     const companyUrl = companyEl && companyEl.href ? companyEl.href.split("?")[0] : (ld && ld.hiringOrganization && ld.hiringOrganization.sameAs) || "";
 
-    const jobLocation = clean(ld && ld.jobLocation && ld.jobLocation.address && ld.jobLocation.address.addressLocality) ||
-      (L.pick && L.pick(["[data-test='location']"])) || "";
-    const salary = (L.salaryFromLd && L.salaryFromLd(ld)) || (L.pick && L.pick(["[data-test*='salary']", "[class*='salary']"])) || "";
-    const employmentType = clean(ld && ld.employmentType) || "";
+    const jobLocation = (L.pick && L.pick(["[data-test='location']"], pane)) || (L.ldLocation && L.ldLocation(ld)) || "";
+    const salary = (L.salaryFromLd && L.salaryFromLd(ld)) ||
+      (L.pick && L.pick(["[class*='SalaryEstimate_salaryRange']", "[data-test='detailSalary']"], pane)) || "";
+    const employmentType = clean(ld && ld.employmentType).replace(/_/g, "-").toLowerCase().replace(/^\w/, (m) => m.toUpperCase());
 
-    const descEl = document.querySelector("[class*='JobDetails_jobDescription'], #JobDescriptionContainer");
+    const descEl = pane.querySelector("[class*='JobDetails_jobDescription'], #JobDescriptionContainer");
     const descriptionHtml = descEl ? descEl.innerHTML : clean(ld && ld.description);
 
     const postedAt = (L.toDate && L.toDate(ld && ld.datePosted)) || "";
@@ -65,11 +78,13 @@
       externalId: id,
       title, company, companyUrl,
       location: jobLocation,
-      workplaceType: /remote/i.test(jobLocation) ? "Remote" : "",
+      workplaceType: /remote|telecommute/i.test(jobLocation + " " + clean(ld && ld.jobLocationType)) ? "Remote" : "",
       employmentType,
       applicants: "",
       salary,
-      url: location.href.split("?")[0],
+      // On a search page link the job itself, not the results page.
+      url: ((id && Array.from(document.querySelectorAll("a[href*='/job-listing/']")).find((x) => x.href.includes("jl=" + id))) || {}).href ||
+        (/\/job-listing\//.test(location.pathname) && id ? `${location.origin}${location.pathname}?jl=${id}` : location.href.split("?")[0]),
       applyUrl: "",
       postedText: "",
       postedAt, posted: postedAt,

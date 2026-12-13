@@ -8,7 +8,11 @@
 // scraper tries it first and falls back to hand-picked selectors.
 
 (function () {
-  function clean(s) { return (s || "").replace(/\s+/g, " ").trim(); }
+  // JSON-LD fields can be arrays (employmentType: ["FULL_TIME"]) or numbers.
+  function clean(s) {
+    const v = Array.isArray(s) ? s.join(", ") : s == null ? "" : String(s);
+    return v.replace(/\s+/g, " ").trim();
+  }
 
   function fromJsonLd() {
     for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
@@ -53,5 +57,19 @@
     return `${min || ""}${min != null && max != null ? "-" : ""}${max || ""} ${cur}`.trim();
   }
 
-  window.__jobGrabLib = { clean, fromJsonLd, pick, pickAttr, toDate, salaryFromLd };
+  // jobLocation may be one Place or an array of them, with any of locality,
+  // region or country filled in. Returns "Austin, Texas; Remote" style text.
+  function ldLocation(ld) {
+    if (!ld) return "";
+    const places = [].concat(ld.jobLocation || []);
+    const names = places.map((p) => {
+      const a = (p && p.address) || {};
+      const country = typeof a.addressCountry === "object" ? a.addressCountry && a.addressCountry.name : a.addressCountry;
+      return clean(a.addressLocality) || clean(a.addressRegion) || clean(country);
+    }).filter(Boolean);
+    if (/telecommute/i.test(clean(ld.jobLocationType))) names.push("Remote");
+    return Array.from(new Set(names)).join("; ");
+  }
+
+  window.__jobGrabLib = { clean, fromJsonLd, pick, pickAttr, toDate, salaryFromLd, ldLocation };
 })();
