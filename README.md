@@ -1,4 +1,4 @@
-# JobGrab — Job Tracker (v0.6)
+# JobGrab: Job Tracker (v0.6.4)
 
 ![JobGrab](screenshots/banner-hero.png)
 
@@ -32,11 +32,14 @@ status-distribution donut, and your top companies by job count.
 
 | Board | Save button works on |
 |---|---|
-| LinkedIn | any `/jobs/...` page or open job panel |
+| LinkedIn | `/jobs/view/<id>` pages and the open job on search pages (`/jobs/search-results/`, `/jobs/search/`, collections) |
 | Indeed | `/viewjob` pages and the search-result inline panel |
 | Naukri | `/job-listings-...` pages |
 | Wellfound | `/jobs/<id>-...` pages |
 | Glassdoor | `/job-listing/...` pages, and search pages (`/Job/...`, including `/Job/index.htm`) with a job open in the side panel, on any of glassdoor.com / .co.in / .co.uk / .de / .com.au / .ca / .ie / .sg / .fr |
+
+All five scrapers were last checked against live job pages on 13 December 2026. Job boards change
+their markup without notice, so if a save comes back empty, open an issue with the job link.
 
 Every job board gets its own scraper (`content/scraper-<site>.js`) sharing one parsing toolkit
 (`content/scraper-lib.js`) and one floating-button/panel UI (`content/inject.js`) — see
@@ -112,15 +115,23 @@ Content-script changes need **both** reloads:
 
 Auto-scraped where available, all editable:
 title, company, company URL, location, workplace type (Remote/Hybrid), employment type,
-applicants (LinkedIn) / experience (Naukri), salary, **job URL**, **apply URL**, posted date,
+applicants and experience (Naukri), salary, **job URL**, **apply URL**, posted date,
 **last date to apply (deadline)**, **contact person + their title + LinkedIn profile URL**
 (LinkedIn only — the other boards don't surface a named contact), and the full job description
-snapshot. Coverage varies by board: LinkedIn's scraper is the most complete since it was built and
-tuned first; Indeed, Wellfound, and Glassdoor lean on each site's JobPosting JSON-LD, which is
-generally reliable for title/company/location/salary/dates but won't fill in company URL or apply
-URL nearly as often. Naukri doesn't reliably embed JobPosting JSON-LD at all, so its scraper leans
-on generic DOM heuristics and will need occasional touch-ups as Naukri's markup shifts. Plus your
-own tracking: status (pipeline), excitement rating, notes, applied date, follow-up date.
+snapshot. Coverage varies by board. Each scraper reads the open job's own header first, then the
+page's JobPosting JSON-LD where the site embeds it (Indeed job pages, Naukri, Wellfound and
+Glassdoor job pages). On search pages every scraper reads only the open job's panel, so another
+listing's title, company or salary can't end up on the saved job.
+
+| Board | Usually filled | Usually blank |
+|---|---|---|
+| LinkedIn | title, company, location, workplace and job type, description, external apply link | posted date and applicant count (LinkedIn stopped showing them in late 2026), salary unless the posting states it |
+| Indeed | title, company, location, job type, salary when shown, description | apply link |
+| Naukri | title, company, location, Hybrid or Remote, job type, experience, applicants, posted, description | salary when "Not Disclosed" |
+| Wellfound | title, company, location, Remote, job type, salary, posted, description | apply link |
+| Glassdoor | title, company, location, salary estimate, description | job type |
+
+Plus your own tracking: status (pipeline), excitement rating, notes, applied date, follow-up date.
 
 ## The inline panel
 
@@ -262,8 +273,9 @@ overwrite an edit you made locally with a stale value from the export.
 
 ## Known limits
 
-- Coverage varies by board — see "What it captures" above. Naukri in particular uses DOM
-  heuristics (no reliable JobPosting JSON-LD) and will need touch-ups as its markup shifts.
+- Coverage varies by board, see "What it captures" above. LinkedIn uses hashed class names, so its
+  scraper reads page structure (the job link, company link and "About the job" heading) rather than
+  classes. Expect touch-ups when LinkedIn redesigns again.
 - Data lives in `chrome.storage.local` on one browser profile; it doesn't sync across machines on
   its own — use **Export JSON** / **Import JSON** to move a tracker between devices.
 - No automated test suite. Every feature in this README was hand-verified with synthetic data via
