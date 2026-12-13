@@ -111,18 +111,25 @@
   // /jobs/search-results/ page: company link, title as a /jobs/view/<id> link,
   // the location in its own <p>, then status lines and pills. On search pages
   // the tab title is only the search text, so the title link is the anchor.
-  function topCard() {
+  // The open job's pane: the lazy column around its "About the job" heading.
+  // Scoping to it keeps result cards in the list out of every lookup.
+  function detailRoot() {
+    const about = Array.from(document.querySelectorAll("h2")).find((h) => /^about the job$/i.test(clean(h.textContent)));
+    return (about && about.closest("[data-testid='lazy-column']")) || document.querySelector("main") || document;
+  }
+
+  function topCard(root) {
     const id = getJobId();
     // Start from a link to this job (the title on search pages, a pill such as
     // "Hybrid" on view pages) and climb to the card holding the company link.
-    const links = Array.from(document.querySelectorAll(id ? `a[href*='/jobs/view/${id}']` : "a[href*='/jobs/view/']"));
+    const links = Array.from(root.querySelectorAll(id ? `a[href*='/jobs/view/${id}']` : "a[href*='/jobs/view/']"));
     // Other links to the same job ("I'm interested") sit lower down, so climb
     // from each one and keep the smallest card.
     const cardOf = (el) => { while (el && !el.querySelector("a[href*='/company/']")) el = el.parentElement; return el; };
     // Easy Apply cards have no job link, so also climb from the first company
     // link until the box holds two more lines (title and location).
     const ownLines = (el) => Array.from(el.querySelectorAll("p")).filter((p) => !p.closest("a[href*='/company/']")).length;
-    let fromCompany = (document.querySelector("main") || document).querySelector("a[href*='/company/']");
+    let fromCompany = root.querySelector("a[href*='/company/']");
     while (fromCompany && ownLines(fromCompany) < 2) fromCompany = fromCompany.parentElement;
     const card = links.map(cardOf).concat(fromCompany).filter(Boolean)
       .sort((x, y) => x.getElementsByTagName("*").length - y.getElementsByTagName("*").length)[0];
@@ -141,9 +148,8 @@
   }
 
   function fromNewLayout() {
-    const tc = topCard();
-    const main = (tc && (tc.card.closest("[data-testid='lazy-column']") || tc.card.closest("main"))) ||
-      document.querySelector("main") || document;
+    const main = detailRoot();
+    const tc = topCard(main);
     const parts = document.title.replace(/^\(\d+\)\s*/, "").split(" | ");
     const onJob = parts.length >= 3 && /linkedin/i.test(parts[parts.length - 1]);
     const companyLink = (tc && tc.card.querySelector("a[href*='/company/']")) || main.querySelector("a[href*='/company/']");
@@ -168,6 +174,7 @@
       descEl: section ? section.querySelector("[data-testid='expandable-text-box']") : null,
       applyUrl,
       pills,
+      root: main,
     };
   }
 
@@ -199,15 +206,15 @@
       ]) || clean(ld && ld.hiringOrganization && ld.hiringOrganization.name) || nl.company;
     const companyUrl = companyEl ? companyEl.href.split("?")[0] : (ld && ld.hiringOrganization && ld.hiringOrganization.sameAs) || nl.companyUrl;
 
-    const metaBlob = pick([
+    const oldMeta = pick([
       ".job-details-jobs-unified-top-card__primary-description-container",
       ".job-details-jobs-unified-top-card__tertiary-description-container",
       ".jobs-unified-top-card__primary-description",
       ".topcard__flavor-row",
-    ]) || nl.meta;
+    ]);
     const jobLocation =
       clean(ld && ld.jobLocation && ld.jobLocation.address && ld.jobLocation.address.addressLocality) ||
-      nl.location || clean(metaBlob.split("·")[0]);
+      (oldMeta ? clean(oldMeta.split("·")[0]) : nl.location || clean(nl.meta.split("·")[0]));
 
     const workplaceType =
       pills.find((p) => /\b(remote|hybrid|on-?site)\b/i.test(p)) || "";
@@ -234,9 +241,8 @@
     const postedText = pick([
       ".jobs-unified-top-card__posted-date",
       ".job-details-jobs-unified-top-card__primary-description-container .tvm__text",
-      "time",
-    ]) || clean(nl.meta.split("·").find((x) => /\bago\b|posted/i.test(x)) || "");
-    const postedAt = toDate(ld && ld.datePosted) || pickAttr(["time"], "datetime");
+    ]) || pick(["time"], nl.root) || clean(nl.meta.split("·").find((x) => /\bago\b|posted/i.test(x)) || "");
+    const postedAt = toDate(ld && ld.datePosted) || pickAttr(["time"], "datetime", nl.root);
     const deadline = toDate(ld && ld.validThrough); // LinkedIn rarely shows a UI deadline
 
     // External apply link when present (Easy Apply has no href we can read).
