@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "JobGrab - Job Tracker",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "One-click save jobs from LinkedIn, Indeed, Naukri, Wellfound and Glassdoor into a Kanban tracker. A Teal-style job search companion.",
   "permissions": ["storage", "activeTab", "scripting", "alarms", "clipboardWrite", "tabs", "notifications"],
   "host_permissions": [

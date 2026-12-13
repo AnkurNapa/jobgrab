@@ -107,11 +107,46 @@
   // stable: the tab title ("<title> | <company> | LinkedIn"), the company
   // link, the "Location · posted · applicants" line, the "About the job"
   // heading and the data-testid on its text box.
+  // Since December 2026 the same top card shows on /jobs/view/ and on the new
+  // /jobs/search-results/ page: company link, title as a /jobs/view/<id> link,
+  // the location in its own <p>, then status lines and pills. On search pages
+  // the tab title is only the search text, so the title link is the anchor.
+  function topCard() {
+    const id = getJobId();
+    // Start from a link to this job (the title on search pages, a pill such as
+    // "Hybrid" on view pages) and climb to the card holding the company link.
+    const links = Array.from(document.querySelectorAll(id ? `a[href*='/jobs/view/${id}']` : "a[href*='/jobs/view/']"));
+    // Other links to the same job ("I'm interested") sit lower down, so climb
+    // from each one and keep the smallest card.
+    const cardOf = (el) => { while (el && !el.querySelector("a[href*='/company/']")) el = el.parentElement; return el; };
+    // Easy Apply cards have no job link, so also climb from the first company
+    // link until the box holds two more lines (title and location).
+    const ownLines = (el) => Array.from(el.querySelectorAll("p")).filter((p) => !p.closest("a[href*='/company/']")).length;
+    let fromCompany = (document.querySelector("main") || document).querySelector("a[href*='/company/']");
+    while (fromCompany && ownLines(fromCompany) < 2) fromCompany = fromCompany.parentElement;
+    const card = links.map(cardOf).concat(fromCompany).filter(Boolean)
+      .sort((x, y) => x.getElementsByTagName("*").length - y.getElementsByTagName("*").length)[0];
+    if (!card) return null;
+    const company = Array.from(card.querySelectorAll("a[href*='/company/']"))
+      .map((a) => clean(a.textContent)).find(Boolean) || "";
+    // Lines in reading order, minus the company name: title first, then location.
+    const lines = Array.from(card.querySelectorAll("p"))
+      .filter((p) => !p.closest("a[href*='/company/']"))
+      .map((p) => clean(p.textContent))
+      .filter((t) => t && t !== company);
+    const title = lines[0] || "";
+    const status = /applicant|promoted|responses|reviewing|\bago\b|apply|hirer|viewed|actively|followers/i;
+    const location = lines.slice(1).find((t) => t.length < 120 && !status.test(t) && !/ · /.test(t)) || "";
+    return { card, title, company, location };
+  }
+
   function fromNewLayout() {
-    const main = document.querySelector("main") || document;
+    const tc = topCard();
+    const main = (tc && (tc.card.closest("[data-testid='lazy-column']") || tc.card.closest("main"))) ||
+      document.querySelector("main") || document;
     const parts = document.title.replace(/^\(\d+\)\s*/, "").split(" | ");
     const onJob = parts.length >= 3 && /linkedin/i.test(parts[parts.length - 1]);
-    const companyLink = main.querySelector("a[href*='/company/']");
+    const companyLink = (tc && tc.card.querySelector("a[href*='/company/']")) || main.querySelector("a[href*='/company/']");
     const metaEl = Array.from(main.querySelectorAll("p"))
       .find((e) => / · /.test(e.textContent) && /\b(ago|applicants?|clicked apply)\b/i.test(e.textContent) && e.textContent.length < 250);
     const heading = Array.from(main.querySelectorAll("h2"))
@@ -125,8 +160,9 @@
       .map((e) => clean(e.textContent))
       .filter((t) => t.length < 40 && /^(remote|hybrid|on-?site|full-?time|part-?time|contract|temporary|internship|freelance)$/i.test(t));
     return {
-      title: onJob ? parts.slice(0, -2).join(" | ") : "",
-      company: onJob ? parts[parts.length - 2] : clean(companyLink && companyLink.textContent),
+      title: (tc && tc.title) || (onJob ? parts.slice(0, -2).join(" | ") : ""),
+      company: (tc && tc.company) || (onJob ? parts[parts.length - 2] : clean(companyLink && companyLink.textContent)),
+      location: tc ? tc.location : "",
       companyUrl: companyLink ? companyLink.href.split("?")[0] : "",
       meta: clean(metaEl && metaEl.textContent),
       descEl: section ? section.querySelector("[data-testid='expandable-text-box']") : null,
@@ -148,7 +184,6 @@
         ".job-details-jobs-unified-top-card__job-title h1",
         ".jobs-unified-top-card__job-title",
         ".top-card-layout__title",
-        "h1",
       ]) || clean(ld && ld.title) || nl.title;
 
     const companyEl = document.querySelector(
@@ -172,15 +207,15 @@
     ]) || nl.meta;
     const jobLocation =
       clean(ld && ld.jobLocation && ld.jobLocation.address && ld.jobLocation.address.addressLocality) ||
-      clean(metaBlob.split("·")[0]);
+      nl.location || clean(metaBlob.split("·")[0]);
 
     const workplaceType =
       pills.find((p) => /\b(remote|hybrid|on-?site)\b/i.test(p)) || "";
     const employmentType =
       pills.find((p) => /\b(full-?time|part-?time|contract|temporary|internship|freelance)\b/i.test(p)) ||
       clean(ld && ld.employmentType) || "";
-    const applicants = pills.find((p) => /applicant/i.test(p)) ||
-      clean((nl.meta.split("·").find((x) => /applicant|clicked apply/i.test(x))) || "");
+    const applicants = pills.find((p) => /\d.*applicant/i.test(p)) ||
+      clean((nl.meta.split("·").find((x) => /\d.*(applicant|clicked apply)/i.test(x))) || "");
 
     let salary =
       pick([
@@ -200,7 +235,7 @@
       ".jobs-unified-top-card__posted-date",
       ".job-details-jobs-unified-top-card__primary-description-container .tvm__text",
       "time",
-    ]) || clean(nl.meta.split("·")[1]);
+    ]) || clean(nl.meta.split("·").find((x) => /\bago\b|posted/i.test(x)) || "");
     const postedAt = toDate(ld && ld.datePosted) || pickAttr(["time"], "datetime");
     const deadline = toDate(ld && ld.validThrough); // LinkedIn rarely shows a UI deadline
 
